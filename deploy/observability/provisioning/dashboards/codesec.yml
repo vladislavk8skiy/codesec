@@ -1,0 +1,16 @@
+# Дашборды профиля observability загружаются из файлов только для чтения.
+# Правки через интерфейс запрещены: источник истины — JSON в репозитории.
+apiVersion: 1
+
+providers:
+  - name: codesec
+    orgId: 1
+    folder: 'Модуль мониторинга'
+    folderUid: codesec
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/grafana/dashboards
+      foldersFromFilesStructure: false

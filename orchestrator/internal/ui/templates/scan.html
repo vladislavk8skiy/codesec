@@ -1,0 +1,88 @@
+{{define "title"}}Запуск {{short .Scan.CommitSHA}} — мониторинг защищённости{{end}}
+{{define "content"}}
+<div class="crumbs"><a href="/ui/">Проекты</a> / <a href="/ui/project?repo={{.Scan.RepoURL}}">{{repoName .Scan.RepoURL}}</a> / запуск {{dt .Scan.StartedAt}}</div>
+<h1>Запуск {{dt .Scan.StartedAt}}</h1>
+<p class="muted">{{.Scan.RepoURL}} · коммит <code>{{.Scan.CommitSHA}}</code> · {{sourceName .Scan.Source}}
+  {{with .Prev}} · <a href="/ui/scans/{{.ID}}/diff/{{$.Scan.ID}}">сравнить с предыдущим запуском</a>{{end}}</p>
+
+{{template "scan-status" .}}
+{{template "triage-state" .Triage}}
+<p><a href="/ui/scans/{{.Scan.ID}}/artifacts">Результаты анализаторов и исходные SARIF</a></p>
+
+<div class="stats">
+  <div class="stat"><b>{{.Summary.Total}}</b><span>предупреждений</span></div>
+  <div class="stat"><b>{{.Summary.Labeled}}</b><span>принято решение</span></div>
+  <div class="stat"><b>{{.Summary.Uncertain}}</b><span>недостаточно оснований</span></div>
+  <div class="stat"><b>{{.Summary.Scored}}</b><span>оценено моделью</span></div>
+  <div class="stat"><b>{{.Summary.SuggestedFalse}}</b><span>модель: вероятно ложные</span></div>
+  <div class="stat"><b>{{.Summary.UnlabeledCritical}}</b><span>требуют решения, высокий уровень</span></div>
+</div>
+
+<div class="filters">
+  <span class="muted">Разметка:</span>
+  <a class="chip {{if eq .Filter.Status ""}}on{{end}}" href="{{.Filter.Query "status" ""}}">все</a>
+  <a class="chip {{if eq .Filter.Status "unlabeled"}}on{{end}}" href="{{.Filter.Query "status" "unlabeled"}}">не размечены</a>
+  <a class="chip {{if eq .Filter.Status "labeled"}}on{{end}}" href="{{.Filter.Query "status" "labeled"}}">решение принято</a>
+  <a class="chip {{if eq .Filter.Status "uncertain"}}on{{end}}" href="{{.Filter.Query "status" "uncertain"}}">недостаточно оснований</a>
+  <a class="chip {{if eq .Filter.Status "pending"}}on{{end}}" href="{{.Filter.Query "status" "pending"}}">требуют решения</a>
+  <span class="muted sep">Модель:</span>
+  <a class="chip {{if eq .Filter.Suggestion ""}}on{{end}}" href="{{.Filter.Query "ml" ""}}">все</a>
+  <a class="chip {{if eq .Filter.Suggestion "true_positive"}}on{{end}}" href="{{.Filter.Query "ml" "true_positive"}}">вероятно истинные</a>
+  <a class="chip {{if eq .Filter.Suggestion "false_positive"}}on{{end}}" href="{{.Filter.Query "ml" "false_positive"}}">вероятно ложные</a>
+  <a class="chip {{if eq .Filter.Suggestion "none"}}on{{end}}" href="{{.Filter.Query "ml" "none"}}">без оценки</a>
+  <span class="muted sep">Анализатор:</span>
+  <a class="chip {{if eq .Filter.Analyzer ""}}on{{end}}" href="{{.Filter.Query "analyzer" ""}}">все</a>
+  {{range .Analyzers}}<a class="chip {{if eq $.Filter.Analyzer .}}on{{end}}" href="{{$.Filter.Query "analyzer" .}}">{{.}} ({{index $.AnalyzerCounts .}})</a>{{end}}
+</div>
+
+{{if .Findings}}
+<table class="tbl findings">
+<thead><tr><th>Уровень</th><th>Предупреждение</th><th>Место</th><th>Модель</th><th>Разметка</th></tr></thead>
+<tbody>
+{{range .Findings}}{{template "finding-row" .}}{{end}}
+</tbody>
+</table>
+<p class="muted small">Показано {{len .Findings}} из {{.TotalAll}}. Порядок: сначала требующие решения (включая «недостаточно оснований»), среди них — с большей оценкой «истинное».</p>
+{{else}}
+<div class="card muted">{{if .TotalAll}}Под фильтр ничего не попало.{{else}}Предупреждений нет.{{end}}</div>
+{{end}}
+{{end}}
+
+{{define "scan-status"}}{{if or (eq .Scan.Status "PENDING") (eq .Scan.Status "RUNNING")}}
+<div class="card running" hx-get="/ui/scans/{{.Scan.ID}}/status" hx-trigger="every 3s" hx-swap="outerHTML">
+  Анализ {{statusRu .Scan.Status}}… страница обновится сама.
+</div>
+{{else if eq .Scan.Status "PARTIAL"}}<div class="card warn">Анализ выполнен частично: часть файлов или анализаторов завершилась с ошибкой. Подробности доступны в отчёте.</div>{{else if eq .Scan.Status "FAILED"}}<div class="card bad">Ошибка запуска: {{.Scan.Error}}</div>{{end}}{{end}}
+
+{{define "finding-row"}}
+<tr id="f-{{.ID}}">
+  <td>{{template "sev" .RawSeverity}}</td>
+  <td><a href="/ui/findings/{{.ID}}">{{.Title}}</a>{{if .Calibration}} <span class="calib" title="Калибровочная выборка: решение по этому предупреждению используется для порога модели в проекте. Размечайте такие предупреждения в первую очередь.">калибр.</span>{{end}}
+      <div class="muted small">{{.Analyzer}} · {{.RuleID}}{{with .CWE}} · {{.}}{{end}}</div></td>
+  <td><code class="path">{{.FilePath}}:{{.Line}}</code>{{with .CodeLine}}<div class="codeline">{{.}}</div>{{end}}</td>
+  <td>{{template "ml" .}}</td>
+  <td class="labelcell">
+    {{template "label-badge" .}}
+    {{with .LabelComment}}<div class="label-comment small">{{.}}</div>{{end}}
+    <div class="lblbtns">
+      {{$id := .ID}}{{$cur := .Label}}
+      {{range labels}}<button class="b b-{{.}} {{if eq . $cur}}on{{end}}" hx-post="/ui/findings/{{$id}}/label" hx-vals='{"label": "{{.}}"}' hx-target="#f-{{$id}}" hx-swap="outerHTML" title="{{labelHelp .}}">{{if eq . "true_positive"}}истинное{{else if eq . "false_positive"}}ложное{{else if eq . "uncertain"}}недостаточно оснований{{else}}не требует исправлений{{end}}</button>{{end}}
+      {{if $cur}}<button class="b b-clear" hx-post="/ui/findings/{{$id}}/label" hx-vals='{"label": ""}' hx-target="#f-{{$id}}" hx-swap="outerHTML" title="снять разметку">×</button>{{end}}
+    </div>
+  </td>
+</tr>
+{{end}}
+
+{{define "triage-state"}}{{if .Rows}}<div class="card triage">
+  <h2>Режим разметки по анализаторам</h2>
+  <table class="tbl triage-tbl">
+    <thead><tr><th>Анализатор</th><th>Режим</th><th>Калибровочная выборка: подтверждено истинных</th><th>В этом запуске: калибровочных / без решения</th></tr></thead>
+    <tbody>{{range .Rows}}<tr>
+      <td>{{.Analyzer}}</td>
+      <td><span class="mode mode-{{if .Mode}}{{.Mode}}{{else}}none{{end}}">{{if eq .Mode "cold"}}холодный{{else if eq .Mode "warm"}}тёплый{{else if eq .Mode "hot"}}горячий{{else}}нет оценок{{end}}</span></td>
+      <td><div class="prog"><span style="width: {{progress .CalibTrue $.Needed}}%"></span></div> {{.CalibTrue}} из {{$.Needed}}</td>
+      <td>{{.CalibInScan}} / {{.Unlabeled}}</td>
+    </tr>{{end}}</tbody>
+  </table>
+  <p class="muted small">Порог модели для анализатора вычисляется по решениям эксперта в калибровочной выборке (отметка «калибр.», около {{pctf .Fraction}} предупреждений, отбор не зависит от оценок моделей). Нужно {{.Needed}} подтверждённых истинных при α = {{.Alpha}}; учитываются решения подряд в порядке, в котором калибровочные предупреждения стоят в начале таблицы, до первого неразмеченного. В холодном режиме подсказки «вероятно ложное» выдаёт только языковая модель с перенесённым порогом; без неё оценка служит для сортировки. После крупной переработки кода прежние решения для порога не учитываются.</p>
+</div>{{end}}{{end}}

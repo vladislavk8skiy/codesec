@@ -1,0 +1,49 @@
+{{define "title"}}Проекты — мониторинг защищённости{{end}}
+{{define "content"}}
+<h1>Проекты</h1>
+
+<div class="grid2">
+<form class="card" method="post" action="/ui/scans">
+  <h2>Запустить анализ</h2>
+  <p class="muted small">Модуль клонирует репозиторий, запускает Clang Static Analyzer, semgrep и gitleaks, оценивает предупреждения моделью и переносит разметку из прошлых запусков.</p>
+  <label>Репозиторий <input name="repo_url" required placeholder="https://github.com/org/repo"></label>
+  <label>Коммит <input name="commit_sha" placeholder="по умолчанию — последний"></label>
+  <button type="submit">Запустить</button>
+</form>
+<form class="card" method="post" action="/ui/imports" enctype="multipart/form-data">
+  <h2>Импорт SARIF</h2>
+  <p class="muted small">Результат любого анализатора в SARIF 2.1.0 (п. 8.11), например из CI. Для отпечатков и контекста модуль получает исходники указанного коммита.</p>
+  <label>Репозиторий <input name="repo_url" required></label>
+  <label>Коммит <input name="commit_sha"></label>
+  <label>Файл SARIF <input type="file" name="sarif" required accept=".sarif,.json"></label>
+  <button type="submit">Импортировать</button>
+</form>
+</div>
+
+{{if .Projects}}
+<table class="tbl">
+<thead><tr>
+  <th>Репозиторий</th><th>Последний запуск</th><th class="num">Предупреждений</th><th class="num">Требуют решения</th>
+  <th class="num">Истинных</th><th>Срок разметки (п. 5.8 б)</th><th>С полного анализа (п. 5.6)</th>
+</tr></thead>
+<tbody>
+{{range .Projects}}
+<tr>
+  <td><a href="/ui/project?repo={{.RepoURL}}"><b>{{repoName .RepoURL}}</b></a><div class="muted small">{{.RepoURL}} · запусков: {{.Scans}}</div></td>
+  <td><a href="/ui/scans/{{.LastScan.ID}}">{{dt .LastScan.StartedAt}}</a><div class="muted small"><code>{{short .LastScan.CommitSHA}}</code> · <span class="st st-{{lower (printf "%s" .LastScan.Status)}}">{{statusRu .LastScan.Status}}</span></div></td>
+  <td class="num">{{.LastTotal}}</td>
+  <td class="num">{{if .LastUnlabeled}}<b>{{.LastUnlabeled}}</b>{{else}}0{{end}}{{if .LastUncertain}}<div class="muted small">из них «недостаточно оснований»: {{.LastUncertain}}</div>{{end}}</td>
+  <td class="num">{{.LastTrueOpen}}</td>
+  <td>{{if .ReviewFinished}}<span class="ok">размечено</span>
+      {{else if .ReviewOverdue}}<span class="bad">просрочено на {{abs .ReviewLeft}} раб. дн.</span><div class="muted small">до {{date .ReviewDue}}</div>
+      {{else}}<span class="warn">до {{date .ReviewDue}}</span><div class="muted small">осталось {{.ReviewLeft}} раб. дн.</div>{{end}}</td>
+  <td>{{.DaysSinceFull}} раб. дн.{{if gt .DaysSinceFull 10}} <span class="warn small">больше 10</span>{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+<p class="muted small">Сроки — по ГОСТ Р 71207-2024: просмотр предупреждений при анализе ПО целиком — не позже {{.ReviewDays}} рабочих дней после анализа (п. 5.8 б); полный анализ — не реже раза в 10 рабочих дней при изменении кода (п. 5.6). Рабочие дни — пн–пт, праздники не учитываются.</p>
+{{else}}
+<div class="card muted">Запусков пока нет.</div>
+{{end}}
+{{end}}

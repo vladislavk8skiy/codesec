@@ -1,0 +1,22 @@
+{{define "layout"}}<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{block "title" .}}Мониторинг защищённости{{end}}</title>
+<link rel="stylesheet" href="/ui/static/style.css">
+<script src="/ui/static/htmx-2.0.4.min.js" defer></script>
+<script src="/ui/static/errors.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/ui/">Мониторинг защищённости кодовых баз</a>
+  <nav><a href="/ui/">Проекты</a> <a href="/ui/analytics">Аналитика</a> <a href="/ui/reports">Бизнес-отчёты</a></nav>
+</header>
+<div id="toast" class="toast" role="alert" hidden title="Закрыть"></div>
+<main>
+{{template "content" .}}
+</main>
+<footer>Разметка предупреждений — по п. 5.5 ГОСТ Р 71207-2024. Оценка модели — предложение для эксперта, а не решение.</footer>
+</body>
+</html>{{end}}

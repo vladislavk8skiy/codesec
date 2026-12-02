@@ -1,0 +1,23 @@
+{{define "title"}}{{repoName .Repo}} — мониторинг защищённости{{end}}
+{{define "content"}}
+<div class="crumbs"><a href="/ui/">Проекты</a> / {{repoName .Repo}}</div>
+<h1>{{repoName .Repo}}</h1>
+<p class="muted">{{.Repo}}</p>
+<form method="post" action="/ui/reports"><input type="hidden" name="repo_url" value="{{.Repo}}"><button type="submit" class="b">Сформировать бизнес-отчёт</button> <a href="/ui/reports">Сохранённые отчёты</a></form>
+<table class="tbl">
+<thead><tr><th>Запуск</th><th>Коммит</th><th>Источник</th><th>Статус</th><th class="num">Предупреждений</th><th class="num">Решение принято</th><th class="num">Недостаточно оснований</th><th class="num">Оценено моделью</th><th class="num">Вероятно ложных</th><th></th></tr></thead>
+<tbody>
+{{$prev := .Prev}}
+{{range .Scans}}
+<tr>
+  <td><a href="/ui/scans/{{.ID}}">{{dt .StartedAt}}</a></td>
+  <td><code>{{short .CommitSHA}}</code></td>
+  <td>{{sourceName .Source}}</td>
+  <td><span class="st st-{{lower (printf "%s" .Status)}}">{{statusRu .Status}}</span>{{if .Error}}<div class="bad small">{{.Error}}</div>{{end}}</td>
+  <td class="num">{{.Total}}</td><td class="num">{{.Labeled}}</td><td class="num">{{.Uncertain}}</td><td class="num">{{.Scored}}</td><td class="num">{{.SuggestedFalse}}</td>
+  <td>{{$id := .ID}}{{with index $prev $id}}<a href="/ui/scans/{{.}}/diff/{{$id}}">сравнить с предыдущим</a>{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+{{end}}

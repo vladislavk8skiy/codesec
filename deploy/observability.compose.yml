@@ -1,0 +1,56 @@
+# Необязательный профиль наблюдения: Grafana с дашбордом очередей событий и запусков.
+# Grafana — внешнее средство наблюдения: модуль от неё не зависит, сервисы модуля
+# её не вызывают, данные читаются из БД сервисов под ролью grafana_ro (только SELECT
+# по перечисленным столбцам, без payload). Подробности — deploy/observability/README.md.
+#
+# Запуск (из корня репозитория, после bash deploy/observability/create-readonly.sh):
+#   bash scripts/stack.sh -f deploy/observability.compose.yml --profile observability up -d grafana
+#
+# Пути томов указаны относительно корня репозитория: при нескольких -f Compose
+# разрешает относительные пути от каталога первого файла (docker-compose.yml).
+services:
+  grafana:
+    profiles: [observability]
+    # Издание Grafana OSS. С 12.4.0 репозиторий grafana/grafana-oss не обновляется,
+    # те же OSS-образы публикуются в grafana/grafana. Тег 12.4.16 закреплён digest
+    # индекса (linux/amd64, linux/arm64, linux/arm/v7).
+    image: grafana/grafana:12.4.16@sha256:982fa6bf18cc38280a30bf08c3b673486067d4805b25a9d4756688a689a993c7
+    restart: unless-stopped
+    environment:
+      # Пароль роли grafana_ro; создаётся create-readonly.sh в .local/compose.env.
+      # Подставляется в provisioning/datasources через $GRAFANA_RO_PASSWORD.
+      GRAFANA_RO_PASSWORD: ${GRAFANA_RO_PASSWORD:?Run bash deploy/observability/create-readonly.sh}
+      # Доступ: только анонимный просмотр (Viewer). Учётной записи администратора нет,
+      # форма входа и Basic-аутентификация API отключены. Изменения — только через
+      # файлы provisioning в репозитории.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_NAME: "Main Org."
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      # Без внешних обращений: телеметрия, проверка обновлений, новости, предустановка плагинов.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_ANALYTICS_FEEDBACK_LINKS_ENABLED: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/codesec-queues.json
+    ports: ["127.0.0.1:3000:3000"]
+    volumes:
+      - ./deploy/observability/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./deploy/observability/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./deploy/observability/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, 'http://127.0.0.1:3000/api/health']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+volumes:
+  grafana-data:

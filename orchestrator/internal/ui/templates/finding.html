@@ -1,0 +1,94 @@
+{{define "title"}}{{.F.RuleID}} — {{.F.FilePath}}:{{.F.Line}}{{end}}
+{{define "content"}}
+<div class="crumbs"><a href="/ui/">Проекты</a> / <a href="/ui/project?repo={{.Scan.RepoURL}}">{{repoName .Scan.RepoURL}}</a> / <a href="/ui/scans/{{.Scan.ID}}">запуск {{dt .Scan.StartedAt}}</a> / предупреждение</div>
+<h1>{{.F.Title}}</h1>
+<p>{{template "sev" .F.RawSeverity}} <code class="path">{{.F.FilePath}}:{{.F.Line}}</code> · коммит <code>{{short .Scan.CommitSHA}}</code></p>
+
+<div class="grid2 wide-left">
+<div>
+  <section class="card">
+    <h2>Код</h2>
+    {{if .F.CodeContext}}
+    <pre class="code">{{range .F.CodeContext}}<span class="ln{{if isLine .N $.F.Line}} hit{{end}}"><i>{{.N}}</i>{{.Text}}</span>{{end}}</pre>
+    {{else}}<p class="muted">Окрестность кода для этого запуска не сохранена (импорт SARIF без исходников коммита или запуск до появления этой функции).</p>{{end}}
+  </section>
+
+  {{if .F.DataFlow}}
+  <section class="card">
+    <h2>Путь данных <span class="muted small">{{len .F.DataFlow}} шагов</span></h2>
+    <ol class="flow">
+      {{range .F.DataFlow}}<li><code class="path">{{.FilePath}}:{{.Line}}</code>{{with .Message}} — {{.}}{{end}}{{with .Code}}<div class="codeline">{{.}}</div>{{end}}</li>{{end}}
+    </ol>
+  </section>
+  {{end}}
+
+  {{if .F.Description}}{{if ne .F.Description .F.Title}}<section class="card"><h2>Описание</h2><p>{{.F.Description}}</p></section>{{end}}{{end}}
+</div>
+
+<div>
+  {{template "label-block" .}}
+
+  <section class="card">
+    <h2>Оценка модели</h2>
+    {{if .F.MLScored}}
+      {{template "ml" .F}}
+      {{$m := triageMode .F.ModelVersion}}
+      <p class="muted small">Модель {{.F.ModelVersion}}.
+      {{if eq $m "cold"}}Холодный режим: порог перенесён с проекта с проверенными метками (при наличии языковой модели); без неё подсказка не выдаётся.
+      {{else if eq $m "warm"}}Тёплый режим: порог подобран под сохранение 95 % истинных по решениям эксперта в калибровочной выборке этого проекта; при двух моделях «вероятно ложное» выдаётся только при согласии обеих.
+      {{else if eq $m "hot"}}Горячий режим: собственная модель проекта.
+      {{else}}Предложение получено порогом, подобранным под полноту истинных 0,95 на калибровочной выборке обучающего набора; на коде, не похожем на обучающий набор, гарантия не действует.{{end}}
+      {{if .F.Calibration}}Предупреждение входит в калибровочную выборку проекта.{{end}} Решение принимает эксперт (п. 5.5).</p>
+      {{if .F.LLMReasoning}}
+      <div class="llm-answer">
+        <h3>Обоснование языковой модели</h3>
+        <p>Вердикт модели: <b>{{llmVerdictRu .F.LLMVerdict}}</b>{{with .F.LLMConfidence}}, уверенность {{.}} из 5{{end}}.</p>
+        {{with llmGuard .F.LLMGuardLine}}<p class="small">Процитированная строка кода:</p><div class="codeline">{{.}}</div>{{end}}
+        <p class="llm-reasoning">{{.F.LLMReasoning}}</p>
+        <p class="muted small">Ответ языковой модели; решение принимает эксперт.</p>
+      </div>
+      {{end}}
+    {{else}}<p class="muted">Модель к этому предупреждению неприменима (анализатор, проверка или язык не представлены в обучающем наборе) или ML-сервис был недоступен.</p>{{end}}
+  </section>
+
+  <section class="card">
+    <h2>Сведения</h2>
+    <table class="kv">
+      <tr><th>Анализатор</th><td>{{.F.Analyzer}} <span class="muted small">{{.F.AnalyzerVersion}}</span></td></tr>
+      <tr><th>Проверка</th><td><code>{{.F.RuleID}}</code></td></tr>
+      {{with .F.CWE}}<tr><th>CWE</th><td>{{.}}</td></tr>{{end}}
+      <tr><th>Язык</th><td>{{.F.Language}}</td></tr>
+      <tr><th>Отпечаток</th><td><code class="small">{{.F.Fingerprint}}</code></td></tr>
+    </table>
+  </section>
+
+  {{if .History}}
+  <section class="card">
+    <h2>История в запусках <span class="muted small">по отпечатку</span></h2>
+    <table class="kv">
+      {{range .History}}<tr><th><a href="/ui/findings/{{.FindingID}}">{{dt .StartedAt}}</a></th><td><code>{{short .CommitSHA}}</code> стр. {{.Line}} · {{if .Label}}{{labelRu .Label}} <span class="muted small">{{sourceRu .LabelSource}}</span>{{with .LabelComment}}<div class="label-comment small">{{.}}</div>{{end}}{{else}}<span class="muted">не размечено</span>{{end}}</td></tr>{{end}}
+    </table>
+  </section>
+  {{end}}
+</div>
+</div>
+{{end}}
+
+{{define "label-block"}}
+<section class="card" id="label-block">
+  <h2>Разметка</h2>
+  <p>{{template "label-badge" .F}}</p>
+  <form hx-post="/ui/findings/{{.F.ID}}/label" hx-target="#label-block" hx-swap="outerHTML">
+    <input type="hidden" name="view" value="card">
+    <label for="label-comment">Пояснение эксперта (необязательно)</label>
+    <textarea id="label-comment" name="comment" rows="3" placeholder="Например: недостаточно сведений о поведении аппаратуры">{{.F.LabelComment}}</textarea>
+  <div class="lblbtns big">
+    {{$id := .F.ID}}{{$cur := .F.Label}}
+    {{range labels}}<button class="b b-{{.}} {{if eq . $cur}}on{{end}}" type="submit" name="label" value="{{.}}" title="{{labelHelp .}}">{{labelRu .}}</button>{{end}}
+    {{if $cur}}<button class="b b-clear" type="submit" name="label" value="">снять</button>{{end}}
+  </div>
+  </form>
+  <p class="muted small">«Недостаточно оснований» — имеющихся сведений не хватает, чтобы признать предупреждение истинным или ложным. Оно остаётся требующим решения. Невозможность воспроизвести ошибку сама по себе не означает, что предупреждение ложное.</p>
+  <p class="muted small">Метка и пояснение переносятся на это же предупреждение в следующих запусках по отпечатку. Решение можно пересмотреть.</p>
+</section>
+{{end}}

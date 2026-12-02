@@ -1,0 +1,2407 @@
+{
+  "uid": "codesec-queues",
+  "title": "Модуль мониторинга: очереди событий и запуски",
+  "description": "Наблюдение за очередями событий (inbox/outbox/DLQ/карантин) и запусками анализа по БД сервисов. Только чтение; на работу модуля не влияет.",
+  "tags": [
+    "codesec",
+    "очереди",
+    "observability"
+  ],
+  "timezone": "browser",
+  "editable": false,
+  "graphTooltip": 1,
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "30s",
+      "1m",
+      "5m",
+      "15m"
+    ]
+  },
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "links": [],
+  "fiscalYearStartMonth": 0,
+  "liveNow": false,
+  "weekStart": "",
+  "panels": [
+    {
+      "type": "row",
+      "title": "Очереди событий: текущее состояние (event_inbox, event_outbox, карантин)",
+      "id": 1,
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "panels": []
+    },
+    {
+      "type": "table",
+      "id": 2,
+      "title": "Очереди по сервисам",
+      "description": "Одна строка на БД сервиса. pending — ждут обработки (в т. ч. отложенные повторы), processing — захвачены обработчиком; «Захват истёк» — processing с locked_until < now() (обработчик завершился аварийно, запись будет перехвачена). DLQ — event_inbox.state='dead'. Outbox — event_outbox.published_at IS NULL. Карантин — event_rejections (Go) или ml_rejected_messages (ml-inference). Период дашборда не применяется.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 1
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-integration"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'integration' AS \"Сервис\", i.pending AS \"Ожидают (pending)\", i.deferred AS \"Из них отложены (available_at > now)\", i.processing AS \"В обработке\", i.lock_expired AS \"Захват истёк (locked_until < now)\", i.dead AS \"DLQ (dead)\", i.oldest_s AS \"Возраст старейшего незавершённого\", o.unpublished AS \"Outbox не опубликован\", o.oldest_s AS \"Возраст старейшего в outbox\", q.quarantined AS \"Карантин\" FROM (SELECT count(*) FILTER (WHERE state='pending') AS pending, count(*) FILTER (WHERE state='pending' AND available_at>now()) AS deferred, count(*) FILTER (WHERE state='processing') AS processing, count(*) FILTER (WHERE state='processing' AND locked_until<now()) AS lock_expired, count(*) FILTER (WHERE state='dead') AS dead, extract(epoch FROM now()-min(received_at) FILTER (WHERE state IN ('pending','processing'))) AS oldest_s FROM event_inbox WHERE state IN ('pending','processing','dead')) i, (SELECT count(*) AS unpublished, extract(epoch FROM now()-min(created_at)) AS oldest_s FROM event_outbox WHERE published_at IS NULL) o, (SELECT count(*) AS quarantined FROM event_rejections) q",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-coordinator"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'coordinator' AS \"Сервис\", i.pending AS \"Ожидают (pending)\", i.deferred AS \"Из них отложены (available_at > now)\", i.processing AS \"В обработке\", i.lock_expired AS \"Захват истёк (locked_until < now)\", i.dead AS \"DLQ (dead)\", i.oldest_s AS \"Возраст старейшего незавершённого\", o.unpublished AS \"Outbox не опубликован\", o.oldest_s AS \"Возраст старейшего в outbox\", q.quarantined AS \"Карантин\" FROM (SELECT count(*) FILTER (WHERE state='pending') AS pending, count(*) FILTER (WHERE state='pending' AND available_at>now()) AS deferred, count(*) FILTER (WHERE state='processing') AS processing, count(*) FILTER (WHERE state='processing' AND locked_until<now()) AS lock_expired, count(*) FILTER (WHERE state='dead') AS dead, extract(epoch FROM now()-min(received_at) FILTER (WHERE state IN ('pending','processing'))) AS oldest_s FROM event_inbox WHERE state IN ('pending','processing','dead')) i, (SELECT count(*) AS unpublished, extract(epoch FROM now()-min(created_at)) AS oldest_s FROM event_outbox WHERE published_at IS NULL) o, (SELECT count(*) AS quarantined FROM event_rejections) q",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-clang"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'analyzer-clang' AS \"Сервис\", i.pending AS \"Ожидают (pending)\", i.deferred AS \"Из них отложены (available_at > now)\", i.processing AS \"В обработке\", i.lock_expired AS \"Захват истёк (locked_until < now)\", i.dead AS \"DLQ (dead)\", i.oldest_s AS \"Возраст старейшего незавершённого\", o.unpublished AS \"Outbox не опубликован\", o.oldest_s AS \"Возраст старейшего в outbox\", q.quarantined AS \"Карантин\" FROM (SELECT count(*) FILTER (WHERE state='pending') AS pending, count(*) FILTER (WHERE state='pending' AND available_at>now()) AS deferred, count(*) FILTER (WHERE state='processing') AS processing, count(*) FILTER (WHERE state='processing' AND locked_until<now()) AS lock_expired, count(*) FILTER (WHERE state='dead') AS dead, extract(epoch FROM now()-min(received_at) FILTER (WHERE state IN ('pending','processing'))) AS oldest_s FROM event_inbox WHERE state IN ('pending','processing','dead')) i, (SELECT count(*) AS unpublished, extract(epoch FROM now()-min(created_at)) AS oldest_s FROM event_outbox WHERE published_at IS NULL) o, (SELECT count(*) AS quarantined FROM event_rejections) q",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-semgrep"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'analyzer-semgrep' AS \"Сервис\", i.pending AS \"Ожидают (pending)\", i.deferred AS \"Из них отложены (available_at > now)\", i.processing AS \"В обработке\", i.lock_expired AS \"Захват истёк (locked_until < now)\", i.dead AS \"DLQ (dead)\", i.oldest_s AS \"Возраст старейшего незавершённого\", o.unpublished AS \"Outbox не опубликован\", o.oldest_s AS \"Возраст старейшего в outbox\", q.quarantined AS \"Карантин\" FROM (SELECT count(*) FILTER (WHERE state='pending') AS pending, count(*) FILTER (WHERE state='pending' AND available_at>now()) AS deferred, count(*) FILTER (WHERE state='processing') AS processing, count(*) FILTER (WHERE state='processing' AND locked_until<now()) AS lock_expired, count(*) FILTER (WHERE state='dead') AS dead, extract(epoch FROM now()-min(received_at) FILTER (WHERE state IN ('pending','processing'))) AS oldest_s FROM event_inbox WHERE state IN ('pending','processing','dead')) i, (SELECT count(*) AS unpublished, extract(epoch FROM now()-min(created_at)) AS oldest_s FROM event_outbox WHERE published_at IS NULL) o, (SELECT count(*) AS quarantined FROM event_rejections) q",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-gitleaks"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'analyzer-gitleaks' AS \"Сервис\", i.pending AS \"Ожидают (pending)\", i.deferred AS \"Из них отложены (available_at > now)\", i.processing AS \"В обработке\", i.lock_expired AS \"Захват истёк (locked_until < now)\", i.dead AS \"DLQ (dead)\", i.oldest_s AS \"Возраст старейшего незавершённого\", o.unpublished AS \"Outbox не опубликован\", o.oldest_s AS \"Возраст старейшего в outbox\", q.quarantined AS \"Карантин\" FROM (SELECT count(*) FILTER (WHERE state='pending') AS pending, count(*) FILTER (WHERE state='pending' AND available_at>now()) AS deferred, count(*) FILTER (WHERE state='processing') AS processing, count(*) FILTER (WHERE state='processing' AND locked_until<now()) AS lock_expired, count(*) FILTER (WHERE state='dead') AS dead, extract(epoch FROM now()-min(received_at) FILTER (WHERE state IN ('pending','processing'))) AS oldest_s FROM event_inbox WHERE state IN ('pending','processing','dead')) i, (SELECT count(*) AS unpublished, extract(epoch FROM now()-min(created_at)) AS oldest_s FROM event_outbox WHERE published_at IS NULL) o, (SELECT count(*) AS quarantined FROM event_rejections) q",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-expert"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'expert' AS \"Сервис\", i.pending AS \"Ожидают (pending)\", i.deferred AS \"Из них отложены (available_at > now)\", i.processing AS \"В обработке\", i.lock_expired AS \"Захват истёк (locked_until < now)\", i.dead AS \"DLQ (dead)\", i.oldest_s AS \"Возраст старейшего незавершённого\", o.unpublished AS \"Outbox не опубликован\", o.oldest_s AS \"Возраст старейшего в outbox\", q.quarantined AS \"Карантин\" FROM (SELECT count(*) FILTER (WHERE state='pending') AS pending, count(*) FILTER (WHERE state='pending' AND available_at>now()) AS deferred, count(*) FILTER (WHERE state='processing') AS processing, count(*) FILTER (WHERE state='processing' AND locked_until<now()) AS lock_expired, count(*) FILTER (WHERE state='dead') AS dead, extract(epoch FROM now()-min(received_at) FILTER (WHERE state IN ('pending','processing'))) AS oldest_s FROM event_inbox WHERE state IN ('pending','processing','dead')) i, (SELECT count(*) AS unpublished, extract(epoch FROM now()-min(created_at)) AS oldest_s FROM event_outbox WHERE published_at IS NULL) o, (SELECT count(*) AS quarantined FROM event_rejections) q",
+          "refId": "F"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-model-registry"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'model-registry' AS \"Сервис\", i.pending AS \"Ожидают (pending)\", i.deferred AS \"Из них отложены (available_at > now)\", i.processing AS \"В обработке\", i.lock_expired AS \"Захват истёк (locked_until < now)\", i.dead AS \"DLQ (dead)\", i.oldest_s AS \"Возраст старейшего незавершённого\", o.unpublished AS \"Outbox не опубликован\", o.oldest_s AS \"Возраст старейшего в outbox\", q.quarantined AS \"Карантин\" FROM (SELECT count(*) FILTER (WHERE state='pending') AS pending, count(*) FILTER (WHERE state='pending' AND available_at>now()) AS deferred, count(*) FILTER (WHERE state='processing') AS processing, count(*) FILTER (WHERE state='processing' AND locked_until<now()) AS lock_expired, count(*) FILTER (WHERE state='dead') AS dead, extract(epoch FROM now()-min(received_at) FILTER (WHERE state IN ('pending','processing'))) AS oldest_s FROM event_inbox WHERE state IN ('pending','processing','dead')) i, (SELECT count(*) AS unpublished, extract(epoch FROM now()-min(created_at)) AS oldest_s FROM event_outbox WHERE published_at IS NULL) o, (SELECT count(*) AS quarantined FROM event_rejections) q",
+          "refId": "G"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-ml-inference"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'ml-inference' AS \"Сервис\", i.pending AS \"Ожидают (pending)\", i.deferred AS \"Из них отложены (available_at > now)\", i.processing AS \"В обработке\", i.lock_expired AS \"Захват истёк (locked_until < now)\", i.dead AS \"DLQ (dead)\", i.oldest_s AS \"Возраст старейшего незавершённого\", o.unpublished AS \"Outbox не опубликован\", o.oldest_s AS \"Возраст старейшего в outbox\", q.quarantined AS \"Карантин\" FROM (SELECT count(*) FILTER (WHERE state='pending') AS pending, count(*) FILTER (WHERE state='pending' AND available_at>now()) AS deferred, count(*) FILTER (WHERE state='processing') AS processing, count(*) FILTER (WHERE state='processing' AND locked_until<now()) AS lock_expired, count(*) FILTER (WHERE state='dead') AS dead, extract(epoch FROM now()-min(received_at) FILTER (WHERE state IN ('pending','processing'))) AS oldest_s FROM event_inbox WHERE state IN ('pending','processing','dead')) i, (SELECT count(*) AS unpublished, extract(epoch FROM now()-min(created_at)) AS oldest_s FROM event_outbox WHERE published_at IS NULL) o, (SELECT count(*) AS quarantined FROM ml_rejected_messages) q",
+          "refId": "H"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "DLQ (dead)"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "transparent",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Карантин"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "transparent",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Захват истёк (locked_until < now)"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "transparent",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Возраст старейшего незавершённого"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Возраст старейшего в outbox"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Сервис"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 150
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "bargauge",
+      "id": 3,
+      "title": "DLQ (event_inbox.state = 'dead')",
+      "description": "Записи inbox, исчерпавшие 12 попыток, отклонённые как постоянная ошибка или ожидавшие зависимость дольше 24 ч. Перезапуск сервиса их не возвращает; порядок разбора — docs/runbook.md. Период дашборда не применяется.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 0,
+        "y": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-integration"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"integration\" FROM event_inbox WHERE state='dead'",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-coordinator"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"coordinator\" FROM event_inbox WHERE state='dead'",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-clang"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"analyzer-clang\" FROM event_inbox WHERE state='dead'",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-semgrep"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"analyzer-semgrep\" FROM event_inbox WHERE state='dead'",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-gitleaks"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"analyzer-gitleaks\" FROM event_inbox WHERE state='dead'",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-expert"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"expert\" FROM event_inbox WHERE state='dead'",
+          "refId": "F"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-model-registry"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"model-registry\" FROM event_inbox WHERE state='dead'",
+          "refId": "G"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-ml-inference"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"ml-inference\" FROM event_inbox WHERE state='dead'",
+          "refId": "H"
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "sizing": "auto",
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "bargauge",
+      "id": 4,
+      "title": "Ожидают обработки (pending + processing)",
+      "description": "Незавершённые записи inbox. Устойчивый рост означает, что сервис не успевает или повторяет ошибку. Период дашборда не применяется.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 6,
+        "y": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-integration"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"integration\" FROM event_inbox WHERE state IN ('pending','processing')",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-coordinator"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"coordinator\" FROM event_inbox WHERE state IN ('pending','processing')",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-clang"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"analyzer-clang\" FROM event_inbox WHERE state IN ('pending','processing')",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-semgrep"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"analyzer-semgrep\" FROM event_inbox WHERE state IN ('pending','processing')",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-gitleaks"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"analyzer-gitleaks\" FROM event_inbox WHERE state IN ('pending','processing')",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-expert"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"expert\" FROM event_inbox WHERE state IN ('pending','processing')",
+          "refId": "F"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-model-registry"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"model-registry\" FROM event_inbox WHERE state IN ('pending','processing')",
+          "refId": "G"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-ml-inference"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"ml-inference\" FROM event_inbox WHERE state IN ('pending','processing')",
+          "refId": "H"
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "sizing": "auto",
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 100
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "bargauge",
+      "id": 5,
+      "title": "Outbox: не опубликовано в Kafka",
+      "description": "event_outbox.published_at IS NULL. Публикатор повторяет отправку; рост — признак недоступности Kafka. Период дашборда не применяется.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-integration"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"integration\" FROM event_outbox WHERE published_at IS NULL",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-coordinator"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"coordinator\" FROM event_outbox WHERE published_at IS NULL",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-clang"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"analyzer-clang\" FROM event_outbox WHERE published_at IS NULL",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-semgrep"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"analyzer-semgrep\" FROM event_outbox WHERE published_at IS NULL",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-gitleaks"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"analyzer-gitleaks\" FROM event_outbox WHERE published_at IS NULL",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-expert"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"expert\" FROM event_outbox WHERE published_at IS NULL",
+          "refId": "F"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-model-registry"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"model-registry\" FROM event_outbox WHERE published_at IS NULL",
+          "refId": "G"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-ml-inference"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"ml-inference\" FROM event_outbox WHERE published_at IS NULL",
+          "refId": "H"
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "sizing": "auto",
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 100
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "bargauge",
+      "id": 6,
+      "title": "Карантин невалидных сообщений",
+      "description": "Записи Kafka, не прошедшие проверку конверта до фиксации смещения: event_rejections (Go), ml_rejected_messages (ml-inference). Не являются очередью повторов. Период дашборда не применяется.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-integration"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"integration\" FROM event_rejections",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-coordinator"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"coordinator\" FROM event_rejections",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-clang"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"analyzer-clang\" FROM event_rejections",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-semgrep"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"analyzer-semgrep\" FROM event_rejections",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-gitleaks"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"analyzer-gitleaks\" FROM event_rejections",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-expert"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"expert\" FROM event_rejections",
+          "refId": "F"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-model-registry"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"model-registry\" FROM event_rejections",
+          "refId": "G"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-ml-inference"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"ml-inference\" FROM ml_rejected_messages",
+          "refId": "H"
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "sizing": "auto",
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "row",
+      "title": "Поток событий во времени",
+      "id": 7,
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 18
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "id": 8,
+      "title": "Поступление событий в inbox (received_at), сервис: топик",
+      "description": "Число записей event_inbox по времени приёма. Дубликаты одного события (ON CONFLICT DO NOTHING) не учитываются. Учитываются все состояния, включая уже обработанные.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 19
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-integration"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(received_at, $__interval), 'integration: ' || topic AS metric, count(*) AS value FROM event_inbox WHERE $__timeFilter(received_at) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-coordinator"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(received_at, $__interval), 'coordinator: ' || topic AS metric, count(*) AS value FROM event_inbox WHERE $__timeFilter(received_at) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-clang"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(received_at, $__interval), 'analyzer-clang: ' || topic AS metric, count(*) AS value FROM event_inbox WHERE $__timeFilter(received_at) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-semgrep"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(received_at, $__interval), 'analyzer-semgrep: ' || topic AS metric, count(*) AS value FROM event_inbox WHERE $__timeFilter(received_at) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-gitleaks"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(received_at, $__interval), 'analyzer-gitleaks: ' || topic AS metric, count(*) AS value FROM event_inbox WHERE $__timeFilter(received_at) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-expert"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(received_at, $__interval), 'expert: ' || topic AS metric, count(*) AS value FROM event_inbox WHERE $__timeFilter(received_at) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "F"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-model-registry"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(received_at, $__interval), 'model-registry: ' || topic AS metric, count(*) AS value FROM event_inbox WHERE $__timeFilter(received_at) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "G"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-ml-inference"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(received_at, $__interval), 'ml-inference: ' || topic AS metric, count(*) AS value FROM event_inbox WHERE $__timeFilter(received_at) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "H"
+        }
+      ],
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1,
+            "pointSize": 6,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "spanNulls": false,
+            "axisSoftMin": 0
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 9,
+      "title": "Успешно обработано (state = 'done', processed_at), сервис: топик",
+      "description": "Число записей event_inbox, завершённых успешно, по времени завершения. Записи DLQ сюда не входят: у них processed_at не заполняется.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 19
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-integration"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(processed_at, $__interval), 'integration: ' || topic AS metric, count(*) AS value FROM event_inbox WHERE state='done' AND $__timeFilter(processed_at) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-coordinator"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(processed_at, $__interval), 'coordinator: ' || topic AS metric, count(*) AS value FROM event_inbox WHERE state='done' AND $__timeFilter(processed_at) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-clang"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(processed_at, $__interval), 'analyzer-clang: ' || topic AS metric, count(*) AS value FROM event_inbox WHERE state='done' AND $__timeFilter(processed_at) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-semgrep"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(processed_at, $__interval), 'analyzer-semgrep: ' || topic AS metric, count(*) AS value FROM event_inbox WHERE state='done' AND $__timeFilter(processed_at) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-gitleaks"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(processed_at, $__interval), 'analyzer-gitleaks: ' || topic AS metric, count(*) AS value FROM event_inbox WHERE state='done' AND $__timeFilter(processed_at) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-expert"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(processed_at, $__interval), 'expert: ' || topic AS metric, count(*) AS value FROM event_inbox WHERE state='done' AND $__timeFilter(processed_at) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "F"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-model-registry"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(processed_at, $__interval), 'model-registry: ' || topic AS metric, count(*) AS value FROM event_inbox WHERE state='done' AND $__timeFilter(processed_at) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "G"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-ml-inference"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(processed_at, $__interval), 'ml-inference: ' || topic AS metric, count(*) AS value FROM event_inbox WHERE state='done' AND $__timeFilter(processed_at) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "H"
+        }
+      ],
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1,
+            "pointSize": 6,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "spanNulls": false,
+            "axisSoftMin": 0
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "row",
+      "title": "DLQ, карантин и outbox: последние записи (без payload)",
+      "id": 10,
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 28
+      },
+      "panels": []
+    },
+    {
+      "type": "table",
+      "id": 11,
+      "title": "DLQ: последние записи (до 20 на сервис)",
+      "description": "event_inbox.state='dead'. payload не выводится и роли grafana_ro недоступен: он может содержать исходный код. При переходе в dead available_at = время сбоя + задержка (до 60 с; 15 с для ожидания зависимости). Точечный replay — docs/runbook.md. Период дашборда не применяется.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 29
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-integration"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'integration' AS \"Сервис\", id::text AS \"ID события\", topic AS \"Топик\", attempts AS \"Попыток\", received_at AS \"Принято\", available_at AS \"available_at (≈ время последнего сбоя)\", left(error, 300) AS \"Ошибка (первые 300 символов)\" FROM event_inbox WHERE state='dead' ORDER BY received_at DESC LIMIT 20",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-coordinator"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'coordinator' AS \"Сервис\", id::text AS \"ID события\", topic AS \"Топик\", attempts AS \"Попыток\", received_at AS \"Принято\", available_at AS \"available_at (≈ время последнего сбоя)\", left(error, 300) AS \"Ошибка (первые 300 символов)\" FROM event_inbox WHERE state='dead' ORDER BY received_at DESC LIMIT 20",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-clang"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'analyzer-clang' AS \"Сервис\", id::text AS \"ID события\", topic AS \"Топик\", attempts AS \"Попыток\", received_at AS \"Принято\", available_at AS \"available_at (≈ время последнего сбоя)\", left(error, 300) AS \"Ошибка (первые 300 символов)\" FROM event_inbox WHERE state='dead' ORDER BY received_at DESC LIMIT 20",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-semgrep"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'analyzer-semgrep' AS \"Сервис\", id::text AS \"ID события\", topic AS \"Топик\", attempts AS \"Попыток\", received_at AS \"Принято\", available_at AS \"available_at (≈ время последнего сбоя)\", left(error, 300) AS \"Ошибка (первые 300 символов)\" FROM event_inbox WHERE state='dead' ORDER BY received_at DESC LIMIT 20",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-gitleaks"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'analyzer-gitleaks' AS \"Сервис\", id::text AS \"ID события\", topic AS \"Топик\", attempts AS \"Попыток\", received_at AS \"Принято\", available_at AS \"available_at (≈ время последнего сбоя)\", left(error, 300) AS \"Ошибка (первые 300 символов)\" FROM event_inbox WHERE state='dead' ORDER BY received_at DESC LIMIT 20",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-expert"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'expert' AS \"Сервис\", id::text AS \"ID события\", topic AS \"Топик\", attempts AS \"Попыток\", received_at AS \"Принято\", available_at AS \"available_at (≈ время последнего сбоя)\", left(error, 300) AS \"Ошибка (первые 300 символов)\" FROM event_inbox WHERE state='dead' ORDER BY received_at DESC LIMIT 20",
+          "refId": "F"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-model-registry"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'model-registry' AS \"Сервис\", id::text AS \"ID события\", topic AS \"Топик\", attempts AS \"Попыток\", received_at AS \"Принято\", available_at AS \"available_at (≈ время последнего сбоя)\", left(error, 300) AS \"Ошибка (первые 300 символов)\" FROM event_inbox WHERE state='dead' ORDER BY received_at DESC LIMIT 20",
+          "refId": "G"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-ml-inference"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'ml-inference' AS \"Сервис\", id::text AS \"ID события\", topic AS \"Топик\", attempts AS \"Попыток\", received_at AS \"Принято\", available_at AS \"available_at (≈ время последнего сбоя)\", left(error, 300) AS \"Ошибка (первые 300 символов)\" FROM event_inbox WHERE state='dead' ORDER BY received_at DESC LIMIT 20",
+          "refId": "H"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        },
+        "sortBy": [
+          {
+            "displayName": "Принято",
+            "desc": true
+          }
+        ]
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Сервис"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 140
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ID события"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 290
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Топик"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 200
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Попыток"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "table",
+      "id": 12,
+      "title": "Карантин: последние записи (до 20 на сервис)",
+      "description": "event_rejections (Go) / ml_rejected_messages (ml-inference, столбец message_offset). Исходные байты сообщения (payload) не выводятся. Универсального replay нет — см. docs/runbook.md.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 38
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-integration"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'integration' AS \"Сервис\", topic AS \"Топик\", partition_id AS \"Партиция\", offset_id AS \"Смещение\", received_at AS \"Принято\", left(error, 300) AS \"Ошибка (первые 300 символов)\" FROM event_rejections ORDER BY received_at DESC LIMIT 20",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-coordinator"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'coordinator' AS \"Сервис\", topic AS \"Топик\", partition_id AS \"Партиция\", offset_id AS \"Смещение\", received_at AS \"Принято\", left(error, 300) AS \"Ошибка (первые 300 символов)\" FROM event_rejections ORDER BY received_at DESC LIMIT 20",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-clang"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'analyzer-clang' AS \"Сервис\", topic AS \"Топик\", partition_id AS \"Партиция\", offset_id AS \"Смещение\", received_at AS \"Принято\", left(error, 300) AS \"Ошибка (первые 300 символов)\" FROM event_rejections ORDER BY received_at DESC LIMIT 20",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-semgrep"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'analyzer-semgrep' AS \"Сервис\", topic AS \"Топик\", partition_id AS \"Партиция\", offset_id AS \"Смещение\", received_at AS \"Принято\", left(error, 300) AS \"Ошибка (первые 300 символов)\" FROM event_rejections ORDER BY received_at DESC LIMIT 20",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-gitleaks"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'analyzer-gitleaks' AS \"Сервис\", topic AS \"Топик\", partition_id AS \"Партиция\", offset_id AS \"Смещение\", received_at AS \"Принято\", left(error, 300) AS \"Ошибка (первые 300 символов)\" FROM event_rejections ORDER BY received_at DESC LIMIT 20",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-expert"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'expert' AS \"Сервис\", topic AS \"Топик\", partition_id AS \"Партиция\", offset_id AS \"Смещение\", received_at AS \"Принято\", left(error, 300) AS \"Ошибка (первые 300 символов)\" FROM event_rejections ORDER BY received_at DESC LIMIT 20",
+          "refId": "F"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-model-registry"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'model-registry' AS \"Сервис\", topic AS \"Топик\", partition_id AS \"Партиция\", offset_id AS \"Смещение\", received_at AS \"Принято\", left(error, 300) AS \"Ошибка (первые 300 символов)\" FROM event_rejections ORDER BY received_at DESC LIMIT 20",
+          "refId": "G"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-ml-inference"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'ml-inference' AS \"Сервис\", topic AS \"Топик\", partition_id AS \"Партиция\", message_offset AS \"Смещение\", received_at AS \"Принято\", left(error, 300) AS \"Ошибка (первые 300 символов)\" FROM ml_rejected_messages ORDER BY received_at DESC LIMIT 20",
+          "refId": "H"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        },
+        "sortBy": [
+          {
+            "displayName": "Принято",
+            "desc": true
+          }
+        ]
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Сервис"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 140
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Партиция"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Смещение"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "table",
+      "id": 13,
+      "title": "Outbox: старейшие неопубликованные (до 20 на сервис)",
+      "description": "event_outbox.published_at IS NULL. payload и ключ события не выводятся.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 38
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-integration"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'integration' AS \"Сервис\", id::text AS \"ID события\", topic AS \"Топик\", created_at AS \"Создано\", extract(epoch FROM now()-created_at) AS \"Ожидает\" FROM event_outbox WHERE published_at IS NULL ORDER BY created_at LIMIT 20",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-coordinator"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'coordinator' AS \"Сервис\", id::text AS \"ID события\", topic AS \"Топик\", created_at AS \"Создано\", extract(epoch FROM now()-created_at) AS \"Ожидает\" FROM event_outbox WHERE published_at IS NULL ORDER BY created_at LIMIT 20",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-clang"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'analyzer-clang' AS \"Сервис\", id::text AS \"ID события\", topic AS \"Топик\", created_at AS \"Создано\", extract(epoch FROM now()-created_at) AS \"Ожидает\" FROM event_outbox WHERE published_at IS NULL ORDER BY created_at LIMIT 20",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-semgrep"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'analyzer-semgrep' AS \"Сервис\", id::text AS \"ID события\", topic AS \"Топик\", created_at AS \"Создано\", extract(epoch FROM now()-created_at) AS \"Ожидает\" FROM event_outbox WHERE published_at IS NULL ORDER BY created_at LIMIT 20",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-gitleaks"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'analyzer-gitleaks' AS \"Сервис\", id::text AS \"ID события\", topic AS \"Топик\", created_at AS \"Создано\", extract(epoch FROM now()-created_at) AS \"Ожидает\" FROM event_outbox WHERE published_at IS NULL ORDER BY created_at LIMIT 20",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-expert"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'expert' AS \"Сервис\", id::text AS \"ID события\", topic AS \"Топик\", created_at AS \"Создано\", extract(epoch FROM now()-created_at) AS \"Ожидает\" FROM event_outbox WHERE published_at IS NULL ORDER BY created_at LIMIT 20",
+          "refId": "F"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-model-registry"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'model-registry' AS \"Сервис\", id::text AS \"ID события\", topic AS \"Топик\", created_at AS \"Создано\", extract(epoch FROM now()-created_at) AS \"Ожидает\" FROM event_outbox WHERE published_at IS NULL ORDER BY created_at LIMIT 20",
+          "refId": "G"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-ml-inference"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 'ml-inference' AS \"Сервис\", id::text AS \"ID события\", topic AS \"Топик\", created_at AS \"Создано\", extract(epoch FROM now()-created_at) AS \"Ожидает\" FROM event_outbox WHERE published_at IS NULL ORDER BY created_at LIMIT 20",
+          "refId": "H"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        },
+        "sortBy": [
+          {
+            "displayName": "Создано",
+            "desc": false
+          }
+        ]
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Ожидает"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Сервис"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 140
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ID события"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 290
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "row",
+      "title": "Запуски анализа (coordinator-db: analysis_runs, analysis_tasks; expert-db: scans)",
+      "id": 14,
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 46
+      },
+      "panels": []
+    },
+    {
+      "type": "stat",
+      "id": 15,
+      "title": "Запуски координатора по состояниям",
+      "description": "analysis_runs.state. RUNNING — все незакрытые запуски независимо от периода; COMPLETED/PARTIAL/FAILED/Иное — запуски, зарегистрированные (created_at) в выбранном периоде. Включает импортированные отчёты и запуски, отклонённые до планирования заданий.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "codesec-pg-coordinator"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 12,
+        "x": 0,
+        "y": 47
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-coordinator"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) FILTER (WHERE state='RUNNING') AS \"RUNNING (сейчас)\", count(*) FILTER (WHERE state='COMPLETED' AND $__timeFilter(created_at)) AS \"COMPLETED\", count(*) FILTER (WHERE state='PARTIAL' AND $__timeFilter(created_at)) AS \"PARTIAL\", count(*) FILTER (WHERE state='FAILED' AND $__timeFilter(created_at)) AS \"FAILED\", count(*) FILTER (WHERE state NOT IN ('RUNNING','COMPLETED','PARTIAL','FAILED') AND $__timeFilter(created_at)) AS \"Иное\" FROM analysis_runs",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "orientation": "horizontal",
+        "textMode": "value_and_name",
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "COMPLETED"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "PARTIAL"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "FAILED"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "RUNNING (сейчас)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "stat",
+      "id": 16,
+      "title": "Запуски в проекции эксперта (scans.status)",
+      "description": "expert-db, scans.status. PENDING — запрос принят экспертом, результат координатора ещё не получен; PENDING/RUNNING показаны независимо от периода, итоговые статусы — по started_at в выбранном периоде. Расхождение с панелью координатора указывает на задержку в очередях.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "codesec-pg-expert"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 12,
+        "x": 12,
+        "y": 47
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-expert"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) FILTER (WHERE status='PENDING') AS \"PENDING (сейчас)\", count(*) FILTER (WHERE status='RUNNING') AS \"RUNNING (сейчас)\", count(*) FILTER (WHERE status='COMPLETED' AND $__timeFilter(started_at)) AS \"COMPLETED\", count(*) FILTER (WHERE status='PARTIAL' AND $__timeFilter(started_at)) AS \"PARTIAL\", count(*) FILTER (WHERE status='FAILED' AND $__timeFilter(started_at)) AS \"FAILED\", count(*) FILTER (WHERE status NOT IN ('PENDING','RUNNING','COMPLETED','PARTIAL','FAILED') AND $__timeFilter(started_at)) AS \"Иное\" FROM scans",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "orientation": "horizontal",
+        "textMode": "value_and_name",
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "COMPLETED"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "PARTIAL"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "FAILED"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "RUNNING (сейчас)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "PENDING (сейчас)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 17,
+      "title": "Завершённые запуски по состоянию (finished_at)",
+      "description": "analysis_runs с заполненным finished_at, по времени закрытия.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "codesec-pg-coordinator"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 53
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-coordinator"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(finished_at, $__interval), state AS metric, count(*) AS value FROM analysis_runs WHERE finished_at IS NOT NULL AND $__timeFilter(finished_at) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "interval": "5m",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1,
+            "pointSize": 6,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "spanNulls": false,
+            "axisSoftMin": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "COMPLETED"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "PARTIAL"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "FAILED"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 18,
+      "title": "Длительность запусков (finished_at − created_at)",
+      "description": "Каждая точка — закрытый запуск, у которого были задания анализаторов (импорт отчётов и отказы до планирования исключены). Интервал от регистрации запуска координатором до закрытия; время доставки webhook и обработки ML не входит.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "codesec-pg-coordinator"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 53
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-coordinator"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT r.finished_at AS time, r.state AS metric, extract(epoch FROM r.finished_at-r.created_at) AS value FROM analysis_runs r WHERE r.finished_at IS NOT NULL AND $__timeFilter(r.finished_at) AND EXISTS (SELECT 1 FROM analysis_tasks t WHERE t.scan_id=r.id) ORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "points",
+            "fillOpacity": 0,
+            "lineWidth": 1,
+            "pointSize": 6,
+            "showPoints": "always",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "spanNulls": false,
+            "axisSoftMin": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "COMPLETED"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "PARTIAL"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "FAILED"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "stat",
+      "id": 19,
+      "title": "Длительность запусков за период",
+      "description": "Описательная статистика по тем же запускам, что на графике слева (закрытие в выбранном периоде). Эксплуатационный показатель стенда, а не результат оценки эффективности.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "codesec-pg-coordinator"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 53
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-coordinator"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"Запусков\", percentile_cont(0.5) WITHIN GROUP (ORDER BY d) AS \"Медиана\", percentile_cont(0.95) WITHIN GROUP (ORDER BY d) AS \"95-й процентиль\", max(d) AS \"Максимум\" FROM (SELECT extract(epoch FROM r.finished_at-r.created_at) AS d FROM analysis_runs r WHERE r.finished_at IS NOT NULL AND $__timeFilter(r.finished_at) AND EXISTS (SELECT 1 FROM analysis_tasks t WHERE t.scan_id=r.id)) s",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "orientation": "horizontal",
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Запусков"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "table",
+      "id": 20,
+      "title": "Задания анализаторов без результата (незакрытые запуски)",
+      "description": "analysis_tasks.result IS NULL у запусков в состоянии RUNNING. Просроченные задания координатор закрывает ошибкой при восстановлении (ANALYSIS_TASK_TIMEOUT, по умолчанию 45 мин). Пустая таблица — нет ожидающих заданий.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "codesec-pg-coordinator"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 24,
+        "x": 0,
+        "y": 61
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "codesec-pg-coordinator"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT t.analyzer AS \"Анализатор\", count(*) AS \"Без результата\", count(*) FILTER (WHERE t.deadline_at < now()) AS \"Срок истёк (deadline_at < now)\", min(t.deadline_at) AS \"Ближайший срок\" FROM analysis_tasks t JOIN analysis_runs r ON r.id=t.scan_id WHERE r.state='RUNNING' AND t.result IS NULL GROUP BY t.analyzer ORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Срок истёк (deadline_at < now)"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "transparent",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

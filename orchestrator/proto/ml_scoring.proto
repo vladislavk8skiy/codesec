@@ -1,0 +1,64 @@
+// Контракт между ядром модуля (Go) и ML-сервисом (Python).
+//
+// ML-сервис оценивает вероятность того, что предупреждение статического
+// анализатора истинное, и предлагает разметку (ГОСТ Р 71207-2024, п. 8.6 —
+// автоматизация разметки). Решение принимает эксперт (п. 5.5).
+syntax = "proto3";
+
+package mlscoring;
+
+option go_package = "codesec-monitor/gen/mlscoring;mlscoring";
+
+service MLScoringService {
+  rpc BatchScore(BatchScoreRequest) returns (BatchScoreResponse);
+  rpc HealthCheck(HealthCheckRequest) returns (HealthCheckResponse);
+}
+
+// Контекст предупреждения. Все поля извлекаются ядром из SARIF и
+// исходного кода того же коммита по тем же правилам, что и при подготовке
+// обучающего набора (code/experiments/juliet/label.py).
+message FindingFeatures {
+  string finding_id = 1;
+  string analyzer = 2;     // SARIF tool.driver.name
+  string rule_id = 3;      // проверка анализатора
+  string message = 4;      // текст предупреждения
+  string language = 5;     // C | Go | ...
+  string file_path = 6;    // относительно корня репозитория
+  int32 flow_length = 7;   // шагов в пути данных (SARIF codeFlows)
+  int32 flow_lines = 8;    // различных строк кода в пути данных
+  string code_line = 9;    // строка предупреждения без комментариев
+  string flow_code = 10;   // строки пути данных без комментариев через " ; "
+}
+
+message FindingScore {
+  string finding_id = 1;
+  // false — модель к этому предупреждению неприменима (анализатор или
+  // язык не представлены в обучающем наборе); остальные поля пусты.
+  bool scored = 2;
+  double p_true_positive = 3;  // оценка вероятности «истинное»
+  // "false_positive", если p_true_positive ниже порога, выбранного
+  // конформной процедурой под заданную полноту истинных; иначе "true_positive".
+  string suggested_label = 4;
+}
+
+message BatchScoreRequest {
+  string scan_id = 1;
+  repeated FindingFeatures features = 2;
+}
+
+message BatchScoreResponse {
+  string scan_id = 1;
+  repeated FindingScore scores = 2;
+  string model_version = 3;
+  double threshold = 4;           // порог p_true_positive
+  double target_recall = 5;       // 1 − α, на которую выбран порог
+}
+
+message HealthCheckRequest {}
+
+message HealthCheckResponse {
+  bool ok = 1;
+  string model_version = 2;
+  string status = 3;          // SERVING | MODEL_NOT_LOADED
+  string dataset_version = 4; // на каком наборе обучена модель
+}

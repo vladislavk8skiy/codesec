@@ -1,0 +1,56 @@
+# Правила Semgrep для языков анализа модуля (C, Go). Подключаются локально,
+# без Semgrep Registry: набор проверок фиксирован и воспроизводим, исходный
+# код не передаётся за пределы контура.
+rules:
+
+  - id: go-sql-string-concat
+    languages: [go]
+    severity: ERROR
+    message: >-
+      SQL-запрос собирается конкатенацией строк — риск SQL-инъекции (CWE-89).
+      Используйте параметризованные запросы (database/sql placeholders).
+    metadata:
+      cwe: "CWE-89: SQL Injection"
+    patterns:
+      - pattern-either:
+          - pattern: $DB.Query("..." + $VAR, ...)
+          - pattern: $DB.Query("..." + $VAR + "...", ...)
+          - pattern: $DB.Exec("..." + $VAR, ...)
+          - pattern: $DB.Exec("..." + $VAR + "...", ...)
+          - pattern: fmt.Sprintf("SELECT ...%s...", $VAR)
+
+  # --- C ---------------------------------------------------------------
+  # Анализ помеченных данных (taint) внутри функции. Ограничения semgrep OSS
+  # для C, проверенные на semgrep 1.177.0: поток между функциями не
+  # отслеживается, макросы препроцессора не раскрываются, пропагаторы через
+  # strncat/strcpy/memcpy (pattern-propagators) не сработали. Поэтому правило
+  # ловит прямой поток источник → сток; основной анализатор для C —
+  # Clang Static Analyzer (результаты принимаются через SARIF).
+  - id: c-os-command-injection
+    languages: [c]
+    severity: ERROR
+    message: >-
+      Данные из внешнего источника (переменная окружения, файл, консоль,
+      сокет) попадают в команду ОС без проверки — риск внедрения команд
+      (CWE-78).
+    metadata:
+      cwe: "CWE-78: OS Command Injection"
+    mode: taint
+    pattern-sources:
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: fgets($BUF, ...)
+              - pattern: fgets($BUF + $OFF, ...)
+              - pattern: recv($S, $BUF, ...)
+              - pattern: recv($S, $BUF + $OFF, ...)
+              - pattern: fscanf($F, $FMT, $BUF)
+              - pattern: scanf($FMT, $BUF)
+          - focus-metavariable: $BUF
+      - pattern: getenv(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: system($CMD)
+          - pattern: popen($CMD, ...)
+          - pattern: execl($P, $A0, $A1, $A2, $CMD, ...)
+          - pattern: execlp($P, $A0, $A1, $A2, $CMD, ...)

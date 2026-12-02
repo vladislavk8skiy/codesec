@@ -1,0 +1,67 @@
+{{define "title"}}Аналитика — мониторинг защищённости{{end}}
+{{define "content"}}
+<h1>Аналитика по репозиториям</h1>
+<form class="filters" method="get" action="/ui/analytics">
+  <label>Репозиторий
+    <select name="repo" onchange="this.form.submit()">{{range .Projects}}<option value="{{.RepoURL}}" {{if eq .RepoURL $.Repo}}selected{{end}}>{{.RepoURL}}</option>{{end}}</select>
+  </label>
+  <noscript><button type="submit" class="b">Показать</button></noscript>
+  {{if .Repo}}<a class="muted small" href="/ui/project?repo={{.Repo}}">история запусков →</a>{{end}}
+</form>
+{{if not .Repo}}<div class="card muted">Проектов пока нет: запустите анализ на странице «Проекты».</div>
+{{else if not .Stats}}<div class="card muted">По репозиторию нет запусков.</div>
+{{else}}
+<p class="muted small">Последние {{len .Stats}} запусков; состав — по последнему запуску {{dt .Last.StartedAt}}.</p>
+<div class="tiles">
+  <div class="tile"><b>{{.Last.Total}}</b><span>предупреждений в последнем запуске</span></div>
+  <div class="tile"><b>{{.Last.Unlabeled}}</b><span>без решения эксперта</span></div>
+  <div class="tile"><b>{{share .Decided .Last.Total}}</b><span>с окончательным решением</span></div>
+  <div class="tile"><b>{{share .Last.Inherited .Last.Total}}</b><span>решений перенесено по отпечатку</span></div>
+  <div class="tile"><b>{{.Last.SuggestFP}}</b><span>подсказок «вероятно ложное»</span></div>
+</div>
+
+<div class="grid2">
+<section class="card chart-card">
+  <h2>Предупреждения по запускам</h2>
+  <div class="legend"><span><i class="s1"></i>Всего</span><span><i class="s2"></i>Без решения</span></div>
+  {{.ChartFindings}}
+</section>
+<section class="card chart-card">
+  <h2>Решения эксперта по запускам</h2>
+  <div class="legend"><span><i class="s2"></i>Истинные</span><span><i class="s4"></i>Не требуют исправлений</span><span><i class="s5"></i>Недостаточно оснований</span><span><i class="s3"></i>Ложные</span><span><i class="sn"></i>Без ответа</span></div>
+  {{.ChartDecisions}}
+</section>
+<section class="card chart-card">
+  <h2>Перенос разметки</h2>
+  <div class="legend"><span><i class="s1"></i>Перенесено по отпечатку</span><span><i class="s3"></i>Решено вручную</span></div>
+  {{.ChartTransfer}}
+  <p class="muted small">Перенесённые решения эксперт повторно не принимает: это работа, которую модуль экономит при каждом запуске.</p>
+</section>
+<section class="card chart-card">
+  <h2>Модель разметки</h2>
+  <div class="legend"><span><i class="s1"></i>Оценено</span><span><i class="s2"></i>Вероятно ложные</span></div>
+  {{.ChartModel}}
+  <p class="muted small">Подсказка — предложение для эксперта; предупреждение не скрывается (п. 5.5 ГОСТ Р 71207-2024).</p>
+</section>
+</div>
+
+<div class="grid2">
+<section class="card">
+  <h2>Анализаторы в последнем запуске</h2>
+  {{range .Analyzers}}<div class="hbar"><span class="hb-name">{{if .Name}}{{.Name}}{{else}}—{{end}} {{if .Mode}}<span class="mode mode-{{.Mode}}">{{if eq .Mode "cold"}}холодный{{else if eq .Mode "warm"}}тёплый{{else}}горячий{{end}}</span>{{end}}</span><span class="hb-track"><span class="hb-fill s1" style="width: {{printf "%.1f" .Width}}%"></span></span><span class="hb-val">{{.Count}}</span></div>{{end}}
+</section>
+<section class="card">
+  <h2>Частые правила в последнем запуске</h2>
+  {{range .Rules}}<div class="hbar"><span class="hb-name" title="{{.Name}}">{{.Name}}</span><span class="hb-track"><span class="hb-fill s3" style="width: {{printf "%.1f" .Width}}%"></span></span><span class="hb-val">{{.Count}}</span></div>{{end}}
+</section>
+</div>
+
+<details class="card">
+  <summary>Таблица по запускам</summary>
+  <table class="tbl reports-tbl">
+    <thead><tr><th>Запуск</th><th>Состояние</th><th class="num">Всего</th><th class="num">Истинные</th><th class="num">Ложные</th><th class="num">Не требуют испр.</th><th class="num">Недостаточно оснований</th><th class="num">Без ответа</th><th class="num">Перенесено</th><th class="num">Оценено</th><th class="num">Вероятно ложные</th></tr></thead>
+    <tbody>{{range .Stats}}<tr><td><a href="/ui/scans/{{.ScanID}}">{{dt .StartedAt}}</a></td><td>{{statusRu .Status}}</td><td class="num">{{.Total}}</td><td class="num">{{.True}}</td><td class="num">{{.False}}</td><td class="num">{{.WontFix}}</td><td class="num">{{.Uncertain}}</td><td class="num">{{.Unlabeled}}</td><td class="num">{{.Inherited}}</td><td class="num">{{.Scored}}</td><td class="num">{{.SuggestFP}}</td></tr>{{end}}</tbody>
+  </table>
+</details>
+{{end}}
+{{end}}

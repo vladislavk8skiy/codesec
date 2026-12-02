@@ -1,0 +1,23 @@
+# Go
+orchestrator/orchestrator
+orchestrator/*.exe
+
+# Python
+ml-service/__pycache__/
+ml-service/**/__pycache__/
+ml-service/.pytest_cache/
+ml-service/models/*/
+ml-service/models/registry.json
+
+# misc
+.DS_Store
+
+# локальная сборка вне Docker (go -modfile)
+orchestrator/cloud.mod
+orchestrator/cloud.sum
+scripts/smoke-*.log
+experiments/**/out/
+
+# Private deployment credentials and local backups
+/.local/
+/scripts/__pycache__/

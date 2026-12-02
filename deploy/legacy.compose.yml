@@ -1,0 +1,61 @@
+# Базовые образы берутся из реестра REGISTRY (по умолчанию Docker Hub).
+# Если Docker Hub недоступен, подойдёт зеркало официальных образов:
+#   REGISTRY=mirror.gcr.io docker compose up --build
+# Пароль базы задаётся только через окружение (литерала в файле нет):
+#   LEGACY_POSTGRES_PASSWORD="$(openssl rand -hex 24)" docker compose up --build
+# Порты публикуются только на 127.0.0.1.
+services:
+  postgres:
+    image: ${REGISTRY:-docker.io}/library/postgres:16-alpine
+    environment:
+      POSTGRES_USER: codesec
+      POSTGRES_PASSWORD: ${LEGACY_POSTGRES_PASSWORD:?set LEGACY_POSTGRES_PASSWORD}
+      POSTGRES_DB: codesec
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U codesec -d codesec"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  ml-service:
+    build:
+      context: ./ml-service
+      args:
+        REGISTRY: ${REGISTRY:-docker.io}
+    environment:
+      ML_SERVICE_PORT: "50051"
+    ports:
+      - "127.0.0.1:50051:50051"
+    healthcheck:
+      # grpc_health_probe отдельно не поставляется — используем python-клиент
+      # как лёгкий healthcheck поверх уже установленного grpcio.
+      test: ["CMD", "python3", "-c",
+             "import grpc,sys; from gen import ml_scoring_pb2 as p, ml_scoring_pb2_grpc as g; ch=grpc.insecure_channel('localhost:50051'); r=g.MLScoringServiceStub(ch).HealthCheck(p.HealthCheckRequest(), timeout=3); sys.exit(0 if r.ok else 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  orchestrator:
+    build:
+      context: ./orchestrator
+      args:
+        REGISTRY: ${REGISTRY:-docker.io}
+    environment:
+      HTTP_ADDR: ":8080"
+      POSTGRES_DSN: "postgres://codesec:${LEGACY_POSTGRES_PASSWORD:?set LEGACY_POSTGRES_PASSWORD}@postgres:5432/codesec?sslmode=disable"
+      ML_SERVICE_ADDR: "ml-service:50051"
+      WORKSPACE_DIR: "/tmp/codesec-workspace"
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ml-service:
+        condition: service_healthy
+
+volumes:
+  pgdata:

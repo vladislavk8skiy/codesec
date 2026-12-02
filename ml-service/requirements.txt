@@ -1,0 +1,12 @@
+grpcio==1.84.0
+protobuf==7.36.2
+catboost==1.2.10
+pandas==3.1.0
+scikit-learn==1.8.0
+numpy==2.4.4
+joblib==1.5.3
+
+# Asynchronous inference and S3-compatible artifacts
+confluent-kafka==2.16.1
+psycopg[binary]==3.3.6
+boto3==1.43.122

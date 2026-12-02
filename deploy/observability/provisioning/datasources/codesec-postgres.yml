@@ -1,0 +1,162 @@
+# Источники данных PostgreSQL для профиля observability (по одному на БД сервиса).
+# Подключение под ролью grafana_ro (создаётся deploy/observability/create-readonly.sh):
+# SELECT только по столбцам метаданных очередей и запусков, без payload;
+# у роли default_transaction_read_only=on и statement_timeout=5s.
+# $GRAFANA_RO_PASSWORD подставляет Grafana из переменной окружения контейнера.
+# uid стабильны: на них ссылается dashboards/codesec-queues.json.
+apiVersion: 1
+
+prune: true
+
+datasources:
+  - name: 'codesec: integration-db'
+    uid: codesec-pg-integration
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: integration-db:5432
+    user: grafana_ro
+    editable: false
+    jsonData:
+      database: integration
+      sslmode: disable
+      postgresVersion: 1500  # влияет только на конструктор запросов; 16 в списке Grafana нет
+      timescaledb: false
+      maxOpenConns: 2
+      maxIdleConns: 1
+      maxIdleConnsAuto: false
+      connMaxLifetime: 300
+    secureJsonData:
+      password: $GRAFANA_RO_PASSWORD
+
+  - name: 'codesec: coordinator-db'
+    uid: codesec-pg-coordinator
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: coordinator-db:5432
+    user: grafana_ro
+    editable: false
+    jsonData:
+      database: coordinator
+      sslmode: disable
+      postgresVersion: 1500  # влияет только на конструктор запросов; 16 в списке Grafana нет
+      timescaledb: false
+      maxOpenConns: 2
+      maxIdleConns: 1
+      maxIdleConnsAuto: false
+      connMaxLifetime: 300
+    secureJsonData:
+      password: $GRAFANA_RO_PASSWORD
+
+  - name: 'codesec: clang-db'
+    uid: codesec-pg-clang
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: clang-db:5432
+    user: grafana_ro
+    editable: false
+    jsonData:
+      database: clang
+      sslmode: disable
+      postgresVersion: 1500  # влияет только на конструктор запросов; 16 в списке Grafana нет
+      timescaledb: false
+      maxOpenConns: 2
+      maxIdleConns: 1
+      maxIdleConnsAuto: false
+      connMaxLifetime: 300
+    secureJsonData:
+      password: $GRAFANA_RO_PASSWORD
+
+  - name: 'codesec: semgrep-db'
+    uid: codesec-pg-semgrep
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: semgrep-db:5432
+    user: grafana_ro
+    editable: false
+    jsonData:
+      database: semgrep
+      sslmode: disable
+      postgresVersion: 1500  # влияет только на конструктор запросов; 16 в списке Grafana нет
+      timescaledb: false
+      maxOpenConns: 2
+      maxIdleConns: 1
+      maxIdleConnsAuto: false
+      connMaxLifetime: 300
+    secureJsonData:
+      password: $GRAFANA_RO_PASSWORD
+
+  - name: 'codesec: gitleaks-db'
+    uid: codesec-pg-gitleaks
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: gitleaks-db:5432
+    user: grafana_ro
+    editable: false
+    jsonData:
+      database: gitleaks
+      sslmode: disable
+      postgresVersion: 1500  # влияет только на конструктор запросов; 16 в списке Grafana нет
+      timescaledb: false
+      maxOpenConns: 2
+      maxIdleConns: 1
+      maxIdleConnsAuto: false
+      connMaxLifetime: 300
+    secureJsonData:
+      password: $GRAFANA_RO_PASSWORD
+
+  - name: 'codesec: expert-db'
+    uid: codesec-pg-expert
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: expert-db:5432
+    user: grafana_ro
+    editable: false
+    jsonData:
+      database: expert
+      sslmode: disable
+      postgresVersion: 1500  # влияет только на конструктор запросов; 16 в списке Grafana нет
+      timescaledb: false
+      maxOpenConns: 2
+      maxIdleConns: 1
+      maxIdleConnsAuto: false
+      connMaxLifetime: 300
+    secureJsonData:
+      password: $GRAFANA_RO_PASSWORD
+
+  - name: 'codesec: model-registry-db'
+    uid: codesec-pg-model-registry
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: model-registry-db:5432
+    user: grafana_ro
+    editable: false
+    jsonData:
+      database: model_registry
+      sslmode: disable
+      postgresVersion: 1500  # влияет только на конструктор запросов; 16 в списке Grafana нет
+      timescaledb: false
+      maxOpenConns: 2
+      maxIdleConns: 1
+      maxIdleConnsAuto: false
+      connMaxLifetime: 300
+    secureJsonData:
+      password: $GRAFANA_RO_PASSWORD
+
+  - name: 'codesec: ml-inference-db'
+    uid: codesec-pg-ml-inference
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: ml-inference-db:5432
+    user: grafana_ro
+    editable: false
+    jsonData:
+      database: ml_inference
+      sslmode: disable
+      postgresVersion: 1500  # влияет только на конструктор запросов; 16 в списке Grafana нет
+      timescaledb: false
+      maxOpenConns: 2
+      maxIdleConns: 1
+      maxIdleConnsAuto: false
+      connMaxLifetime: 300
+    secureJsonData:
+      password: $GRAFANA_RO_PASSWORD

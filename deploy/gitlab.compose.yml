@@ -1,0 +1,38 @@
+# Optional real, self-managed GitLab for the integration demonstration.
+# docker compose -p codesec -f docker-compose.yml -f deploy/gitlab.compose.yml --profile gitlab up -d gitlab
+services:
+  gitlab:
+    profiles: [gitlab]
+    image: gitlab/gitlab-ce:19.5.3-ce.0@sha256:6863d156a1a477bd6f69fc674b671d0163cd8b06bf63bb17cc4a4a803b78b27c
+    platform: linux/amd64
+    hostname: gitlab
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'http://gitlab:8081'
+        nginx['listen_port'] = 8081
+        nginx['listen_https'] = false
+        gitlab_rails['gitlab_shell_ssh_port'] = 2222
+        puma['worker_processes'] = 0
+        sidekiq['concurrency'] = 5
+        prometheus_monitoring['enable'] = false
+        gitlab_exporter['enable'] = false
+        registry['enable'] = false
+        gitlab_rails['usage_ping_enabled'] = false
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - gitlab-config:/etc/gitlab
+      - gitlab-logs:/var/log/gitlab
+      - gitlab-data:/var/opt/gitlab
+    shm_size: 256m
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, "http://127.0.0.1:8081/-/readiness"]
+      interval: 15s
+      timeout: 10s
+      start_period: 8m
+      retries: 30
+
+volumes:
+  gitlab-config:
+  gitlab-logs:
+  gitlab-data:

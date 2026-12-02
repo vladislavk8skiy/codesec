@@ -1,0 +1,22 @@
+[
+ {
+  "Description": "AWS",
+  "StartLine": 7,
+  "EndLine": 7,
+  "StartColumn": 27,
+  "EndColumn": 46,
+  "Match": "AKIAIOSFODNN7EXAMPLE",
+  "Secret": "AKIAIOSFODNN7EXAMPLE",
+  "File": "/tmp/demo-repo/app.py",
+  "SymlinkFile": "",
+  "Commit": "",
+  "Entropy": 3.6841838,
+  "Author": "",
+  "Email": "",
+  "Date": "",
+  "Message": "",
+  "Tags": [],
+  "RuleID": "aws-access-token",
+  "Fingerprint": "/tmp/demo-repo/app.py:aws-access-token:7"
+ }
+]

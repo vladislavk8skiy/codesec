@@ -1,0 +1,22 @@
+{{define "title"}}Сравнение запусков — мониторинг защищённости{{end}}
+{{define "content"}}
+<div class="crumbs"><a href="/ui/">Проекты</a> / <a href="/ui/project?repo={{.Head.RepoURL}}">{{repoName .Head.RepoURL}}</a> / сравнение</div>
+<h1>Сравнение запусков</h1>
+<p class="muted"><a href="/ui/scans/{{.Base.ID}}">{{dt .Base.StartedAt}}</a> (<code>{{short .Base.CommitSHA}}</code>) → <a href="/ui/scans/{{.Head.ID}}">{{dt .Head.StartedAt}}</a> (<code>{{short .Head.CommitSHA}}</code>)</p>
+<div class="stats">
+  <div class="stat"><b>{{len .D.New}}</b><span>новых</span></div>
+  <div class="stat"><b>{{len .D.Fixed}}</b><span>исчезло</span></div>
+  <div class="stat"><b>{{len .D.Unchanged}}</b><span>осталось</span></div>
+  <div class="stat"><b>{{.D.HiddenFalsePositives}}</b><span>скрыто: размечены ложными</span></div>
+</div>
+<p class="muted small">Сопоставление — по отпечатку (п. 8.9 ГОСТ Р 71207-2024); предупреждения, размеченные ложными, при повторе не показываются.</p>
+
+<h2>Новые</h2>
+{{if .D.New}}<table class="tbl"><tbody>{{range .D.New}}<tr><td>{{template "sev" .RawSeverity}}</td><td><a href="/ui/findings/{{.ID}}">{{.Title}}</a><div class="muted small">{{.Analyzer}} · {{.RuleID}}</div></td><td><code class="path">{{.FilePath}}:{{.Line}}</code></td><td>{{template "ml" .}}</td></tr>{{end}}</tbody></table>{{else}}<p class="muted">Нет.</p>{{end}}
+
+<h2>Исчезли <span class="muted small">исправлены или код удалён</span></h2>
+{{if .D.Fixed}}<table class="tbl"><tbody>{{range .D.Fixed}}<tr><td>{{template "sev" .RawSeverity}}</td><td><a href="/ui/findings/{{.ID}}">{{.Title}}</a><div class="muted small">{{.Analyzer}} · {{.RuleID}}</div></td><td><code class="path">{{.FilePath}}:{{.Line}}</code></td><td>{{template "label-badge" .}}</td></tr>{{end}}</tbody></table>{{else}}<p class="muted">Нет.</p>{{end}}
+
+<h2>Остались</h2>
+{{if .D.Unchanged}}<table class="tbl"><tbody>{{range .D.Unchanged}}<tr><td>{{template "sev" .RawSeverity}}</td><td><a href="/ui/findings/{{.ID}}">{{.Title}}</a><div class="muted small">{{.Analyzer}} · {{.RuleID}}</div></td><td><code class="path">{{.FilePath}}:{{.Line}}</code></td><td>{{template "label-badge" .}}</td></tr>{{end}}</tbody></table>{{else}}<p class="muted">Нет.</p>{{end}}
+{{end}}

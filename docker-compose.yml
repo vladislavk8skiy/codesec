@@ -1,0 +1,318 @@
+name: codesec
+
+x-runtime-env: &runtime-env
+  KAFKA_BROKERS: kafka:9092
+  S3_ENDPOINT: http://s3:8333
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:?Run python3 scripts/configure.py}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:?Run python3 scripts/configure.py}
+  GITLAB_BASE_URL: ${GITLAB_BASE_URL:-http://gitlab:8081}
+  GITLAB_READ_TOKEN: ${GITLAB_READ_TOKEN:-}
+  HTTP_ADDR: :8080
+
+x-postgres: &postgres
+  image: postgres:16-alpine@sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab
+  restart: unless-stopped
+  healthcheck:
+    test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+    interval: 3s
+    timeout: 3s
+    retries: 30
+
+x-service: &service
+  image: codesec-service:dev
+  build:
+    context: ./orchestrator
+    target: service
+    args:
+      REGISTRY: ${REGISTRY:-mirror.gcr.io}
+      SOURCE_REVISION: ${SOURCE_REVISION:-unknown}
+  restart: unless-stopped
+  healthcheck:
+    test: [CMD, curl, --fail, --silent, 'http://127.0.0.1:8080/healthz']
+    interval: 5s
+    timeout: 4s
+    retries: 20
+    start_period: 15s
+
+x-ready: &ready
+  init:
+    condition: service_completed_successfully
+
+services:
+  kafka:
+    image: apache/kafka:4.1.1@sha256:0bc1bb2478f45b6cea78864df86acdc11e8df2c5172477819a4d12942cbe5d40
+    hostname: kafka
+    restart: unless-stopped
+    environment:
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:?Run python3 scripts/configure.py}
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'false'
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx768m
+    volumes: [kafka-data:/var/lib/kafka/data]
+    healthcheck:
+      test: [CMD-SHELL, '/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null']
+      interval: 8s
+      timeout: 8s
+      retries: 30
+      start_period: 30s
+
+  s3:
+    image: chrislusf/seaweedfs:4.51@sha256:f7a49e3f3972ebed5be2ed4befa4a0c68eb7bdddba6e692d42729ceb545134b8
+    command: [mini, '-dir=/data']
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+    volumes: [object-data:/data]
+    restart: unless-stopped
+
+  init:
+    <<: *service
+    environment:
+      <<: *runtime-env
+      SERVICE_ROLE: init
+    depends_on:
+      kafka: {condition: service_healthy}
+      s3: {condition: service_started}
+    restart: on-failure
+    healthcheck: {disable: true}
+
+  integration-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: integration
+      POSTGRES_DB: integration
+      POSTGRES_PASSWORD: ${INTEGRATION_DB_PASSWORD:?Run python3 scripts/configure.py}
+    volumes: [integration-data:/var/lib/postgresql/data]
+
+  coordinator-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: coordinator
+      POSTGRES_DB: coordinator
+      POSTGRES_PASSWORD: ${COORDINATOR_DB_PASSWORD:?Run python3 scripts/configure.py}
+    volumes: [coordinator-data:/var/lib/postgresql/data]
+
+  expert-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: expert
+      POSTGRES_DB: expert
+      POSTGRES_PASSWORD: ${EXPERT_DB_PASSWORD:?Run python3 scripts/configure.py}
+    volumes: [expert-data:/var/lib/postgresql/data]
+
+  model-registry-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: model_registry
+      POSTGRES_DB: model_registry
+      POSTGRES_PASSWORD: ${MODEL_REGISTRY_DB_PASSWORD:?Run python3 scripts/configure.py}
+    volumes: [model-registry-data:/var/lib/postgresql/data]
+
+  ml-inference-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: ml_inference
+      POSTGRES_DB: ml_inference
+      POSTGRES_PASSWORD: ${ML_INFERENCE_DB_PASSWORD:?Run python3 scripts/configure.py}
+    volumes: [ml-inference-data:/var/lib/postgresql/data]
+
+  clang-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: clang
+      POSTGRES_DB: clang
+      POSTGRES_PASSWORD: ${CLANG_DB_PASSWORD:?Run python3 scripts/configure.py}
+    volumes: [clang-data:/var/lib/postgresql/data]
+
+  semgrep-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: semgrep
+      POSTGRES_DB: semgrep
+      POSTGRES_PASSWORD: ${SEMGREP_DB_PASSWORD:?Run python3 scripts/configure.py}
+    volumes: [semgrep-data:/var/lib/postgresql/data]
+
+  gitleaks-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: gitleaks
+      POSTGRES_DB: gitleaks
+      POSTGRES_PASSWORD: ${GITLEAKS_DB_PASSWORD:?Run python3 scripts/configure.py}
+    volumes: [gitleaks-data:/var/lib/postgresql/data]
+
+  coordinator:
+    <<: *service
+    environment:
+      <<: *runtime-env
+      SERVICE_ROLE: coordinator
+      POSTGRES_DSN: postgres://coordinator:${COORDINATOR_DB_PASSWORD}@coordinator-db:5432/coordinator?sslmode=disable
+      ANALYZERS: clang,semgrep,gitleaks
+      ANALYSIS_TASK_TIMEOUT: 45m
+    depends_on:
+      <<: *ready
+      coordinator-db: {condition: service_healthy}
+
+  expert:
+    <<: *service
+    environment:
+      <<: *runtime-env
+      SERVICE_ROLE: expert
+      POSTGRES_DSN: postgres://expert:${EXPERT_DB_PASSWORD}@expert-db:5432/expert?sslmode=disable
+      # калибровочная выборка и α — те же значения, что у ml-inference (глава 2, подраздел 2.5)
+      TRIAGE_ALPHA: ${TRIAGE_ALPHA:-0.05}
+      CALIBRATION_FRACTION: ${CALIBRATION_FRACTION:-0.25}
+    ports: ["127.0.0.1:${EXPERT_PORT:-8080}:8080"]
+    depends_on:
+      <<: *ready
+      expert-db: {condition: service_healthy}
+
+  integration:
+    <<: *service
+    environment:
+      <<: *runtime-env
+      SERVICE_ROLE: integration
+      POSTGRES_DSN: postgres://integration:${INTEGRATION_DB_PASSWORD}@integration-db:5432/integration?sslmode=disable
+      GITLAB_TOKEN: ${GITLAB_TOKEN:-}
+      GITLAB_PROJECT_IDS: ${GITLAB_PROJECT_IDS:-*}
+      GITLAB_WEBHOOK_SECRET: ${GITLAB_WEBHOOK_SECRET}
+      GITLAB_WEBHOOK_SIGNING_KEY: ${GITLAB_WEBHOOK_SIGNING_KEY:-}
+      EXPERT_BASE_URL: ${EXPERT_BASE_URL:-http://localhost:8080}
+    depends_on:
+      <<: *ready
+      integration-db: {condition: service_healthy}
+
+  model-registry:
+    <<: *service
+    environment:
+      <<: *runtime-env
+      SERVICE_ROLE: model-registry
+      POSTGRES_DSN: postgres://model_registry:${MODEL_REGISTRY_DB_PASSWORD}@model-registry-db:5432/model_registry?sslmode=disable
+      REGISTRY_READ_TOKEN: ${REGISTRY_READ_TOKEN}
+      REGISTRY_WRITE_TOKEN: ${REGISTRY_WRITE_TOKEN}
+    depends_on:
+      <<: *ready
+      model-registry-db: {condition: service_healthy}
+
+  analyzer-clang:
+    <<: *service
+    image: codesec-analyzer:dev
+    build:
+      context: ./orchestrator
+      target: analyzer
+      args:
+        REGISTRY: ${REGISTRY:-mirror.gcr.io}
+        SOURCE_REVISION: ${SOURCE_REVISION:-unknown}
+    environment:
+      <<: *runtime-env
+      SERVICE_ROLE: analyzer-clang
+      POSTGRES_DSN: postgres://clang:${CLANG_DB_PASSWORD}@clang-db:5432/clang?sslmode=disable
+      CLANG_CHECKERS: alpha.security.taint.TaintPropagation,alpha.security.ArrayBoundV2,alpha.unix.cstring.OutOfBounds
+    depends_on:
+      <<: *ready
+      clang-db: {condition: service_healthy}
+
+  analyzer-semgrep:
+    <<: *service
+    image: codesec-analyzer:dev
+    build:
+      context: ./orchestrator
+      target: analyzer
+      args:
+        REGISTRY: ${REGISTRY:-mirror.gcr.io}
+        SOURCE_REVISION: ${SOURCE_REVISION:-unknown}
+    environment:
+      <<: *runtime-env
+      SERVICE_ROLE: analyzer-semgrep
+      POSTGRES_DSN: postgres://semgrep:${SEMGREP_DB_PASSWORD}@semgrep-db:5432/semgrep?sslmode=disable
+    depends_on:
+      <<: *ready
+      semgrep-db: {condition: service_healthy}
+
+  analyzer-gitleaks:
+    <<: *service
+    image: codesec-analyzer:dev
+    build:
+      context: ./orchestrator
+      target: analyzer
+      args:
+        REGISTRY: ${REGISTRY:-mirror.gcr.io}
+        SOURCE_REVISION: ${SOURCE_REVISION:-unknown}
+    environment:
+      <<: *runtime-env
+      SERVICE_ROLE: analyzer-gitleaks
+      POSTGRES_DSN: postgres://gitleaks:${GITLEAKS_DB_PASSWORD}@gitleaks-db:5432/gitleaks?sslmode=disable
+    depends_on:
+      <<: *ready
+      gitleaks-db: {condition: service_healthy}
+
+  model-init:
+    image: codesec-ml:dev
+    build: {context: ./ml-service, args: {REGISTRY: '${REGISTRY:-mirror.gcr.io}', SOURCE_REVISION: '${SOURCE_REVISION:-unknown}'}}
+    command: [python3, publish.py, --if-missing]
+    environment:
+      MODEL_REGISTRY_URL: http://model-registry:8080
+      MODEL_NAME: warning-triage
+      MODEL_ALIAS: production
+      REGISTRY_WRITE_TOKEN: ${REGISTRY_WRITE_TOKEN}
+      REGISTRY_READ_TOKEN: ${REGISTRY_READ_TOKEN}
+      SOURCE_REVISION: ${SOURCE_REVISION:-unknown}
+    depends_on:
+      model-registry: {condition: service_healthy}
+    restart: on-failure
+
+  ml-inference:
+    image: codesec-ml:dev
+    build: {context: ./ml-service, args: {REGISTRY: '${REGISTRY:-mirror.gcr.io}', SOURCE_REVISION: '${SOURCE_REVISION:-unknown}'}}
+    command: [python3, async_worker.py]
+    environment:
+      <<: *runtime-env
+      POSTGRES_DSN: postgres://ml_inference:${ML_INFERENCE_DB_PASSWORD}@ml-inference-db:5432/ml_inference?sslmode=disable
+      MODEL_REGISTRY_URL: http://model-registry:8080
+      MODEL_NAME: warning-triage
+      MODEL_ALIAS: production
+      REGISTRY_READ_TOKEN: ${REGISTRY_READ_TOKEN}
+      # Языковая модель для холодного/тёплого режима (ml-service/triage_mode.py).
+      # Пусто — прежнее поведение (CatBoost). Замкнутый контур: vLLM, например http://vllm:8000/v1.
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-}
+      LLM_CONCURRENCY: ${LLM_CONCURRENCY:-4}
+      LLM_COLD_THRESHOLD: ${LLM_COLD_THRESHOLD:-0.8}
+      LLM_COLD_LANGUAGES: ${LLM_COLD_LANGUAGES:-C}
+      TRIAGE_MODE: ${TRIAGE_MODE:-auto}
+      TRIAGE_ALPHA: ${TRIAGE_ALPHA:-0.05}
+      CALIBRATION_FRACTION: ${CALIBRATION_FRACTION:-0.25}
+    depends_on:
+      <<: *ready
+      ml-inference-db: {condition: service_healthy}
+      model-init: {condition: service_completed_successfully}
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, python3, -c, 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8080/healthz",timeout=3).read()']
+      interval: 5s
+      timeout: 4s
+      retries: 30
+      start_period: 20s
+
+volumes:
+  kafka-data:
+  object-data:
+  integration-data:
+  coordinator-data:
+  expert-data:
+  model-registry-data:
+  ml-inference-data:
+  clang-data:
+  semgrep-data:
+  gitleaks-data:

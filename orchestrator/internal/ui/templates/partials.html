@@ -1,0 +1,9 @@
+{{define "sev"}}<span class="sev sev-{{lower .}}">{{sevRu .}}</span>{{end}}
+
+{{define "label-badge"}}{{if .Label}}<span class="lbl lbl-{{.Label}}" title="{{sourceRu .LabelSource}}">{{labelRu .Label}}</span>{{if eq .LabelSource "inherited"}} <span class="muted small">перенесено</span>{{end}}{{else}}<span class="lbl lbl-none">не размечено</span>{{end}}{{end}}
+
+{{define "ml"}}{{if .MLScored}}<div class="ml" title="Оценка модели {{.ModelVersion}}: вероятность «истинное» {{p3 .MLPTrue}}">
+  <div class="bar"><span style="width: {{pct .MLPTrue}}%"></span></div>
+  <span class="ml-p">{{p3 .MLPTrue}}</span>
+  {{if eq .MLSuggestion "false_positive"}}<span class="sugg sugg-fp"{{with .LLMReasoning}} title="Языковая модель: {{llmHint .}}"{{end}}>вероятно ложное</span>{{else if eq .MLSuggestion "true_positive"}}<span class="sugg sugg-tp"{{with .LLMReasoning}} title="Языковая модель: {{llmHint .}}"{{end}}>вероятно истинное</span>{{else}}<span class="muted small">без подсказки</span>{{end}}
+</div>{{else}}<span class="muted small">нет оценки</span>{{end}}{{end}}
